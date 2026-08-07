@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Space Explorer AR: จัดเรียงระบบสุริยะ 10 ด่าน</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" crossorigin="anonymous"></script>
+  
+  <style>
+    :root { 
+      --space-dark: #050814; --space-light: #120a1f; 
+      --neon-blue: #00f3ff; --neon-purple: #bc13fe;
+    }
+    * { box-sizing: border-box; }
+    html, body { 
+      margin:0; padding:0; font-family:'Kanit', sans-serif; overflow:hidden; 
+      background: var(--space-dark); color:#fff; touch-action:none; user-select:none; -webkit-user-select:none; 
+    }
+    .title-font { font-family:'Orbitron', sans-serif; }
+    
+    .space-bg { background: radial-gradient(circle at center, var(--space-light) 0%, var(--space-dark) 100%); position: relative; }
+    .space-bg::before {
+      content: ""; position: absolute; inset: 0;
+      background-image: radial-gradient(white, rgba(255,255,255,.3) 2px, transparent 40px), radial-gradient(white, rgba(255,255,255,.15) 1px, transparent 30px);
+      background-size: 550px 550px, 350px 350px; background-position: 0 0, 40px 60px;
+      animation: twinkle 20s linear infinite; z-index: -1; opacity: 0.7;
+    }
+    @keyframes twinkle { from { transform: translateY(0); } to { transform: translateY(-550px); } }
+
+    .screen { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; z-index:50; }
+    .screen.hidden { display:none; }
+    
+    .hud { position:fixed; top:12px; left:12px; right:12px; z-index:30; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; pointer-events:none; }
+    .hud-pill { 
+      background: rgba(5, 10, 20, 0.85); border: 2px solid var(--neon-blue); border-radius: 12px; 
+      padding: 6px 16px; box-shadow: 0 0 15px rgba(0, 243, 255, 0.3); color: #fff; 
+      display: flex; align-items: center; gap: 8px; backdrop-filter: blur(8px); flex: 1; min-width: 100px; justify-content: center;
+    }
+    .hud-pill .label { font-size: 11px; opacity: 0.8; letter-spacing: 1px; text-transform: uppercase;}
+    .hud-pill .value { font-size: 22px; font-family: 'Orbitron', sans-serif; font-weight: 700; text-shadow: 0 0 8px currentColor; }
+    
+    .progress-wrapper { flex: 1 1 100%; display: flex; justify-content: center; order: 4; margin-top: 4px; }
+    .progress-bar { width:100%; height:12px; background:rgba(255,255,255,0.1); border-radius:8px; overflow:hidden; border:1px solid var(--neon-purple); }
+    .progress { height:100%; background:linear-gradient(90deg, #ff0055, #bc13fe, #00f3ff); width:100%; transition:width 1s linear; }
+
+    .start-card, .end-card { 
+      background: rgba(10, 15, 30, 0.95); border: 2px solid var(--neon-blue); border-radius: 24px; 
+      padding: 35px 25px; max-width: 500px; width: 92%; text-align: center; color: #fff; 
+      box-shadow: 0 0 40px rgba(0, 243, 255, 0.2), inset 0 0 20px rgba(0,243,255,0.1); backdrop-filter: blur(15px);
+    }
+    .game-title { font-size:clamp(24px,5vw,38px); margin-bottom: 10px; text-shadow: 0 0 15px var(--neon-purple); }
+    .btn-space { 
+      padding: 14px 20px; font-size: 20px; font-weight: 600; font-family: 'Kanit';
+      border-radius: 12px; background: linear-gradient(45deg, #bc13fe, #00f3ff); 
+      color: white; border: none; cursor: pointer; transition: all 0.2s; 
+      text-transform: uppercase; letter-spacing: 1px; box-shadow: 0 5px 15px rgba(0, 243, 255, 0.4); width: 100%;
+    }
+    .btn-space:active { transform: translateY(4px); box-shadow: 0 2px 5px rgba(0, 243, 255, 0.4); }
+    
+    #video { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); opacity:0.3; z-index:1; filter: contrast(1.2) grayscale(0.2); }
+    canvas { position:fixed; inset:0; pointer-events:none; z-index:2; }
+
+    .planet-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 15px 0 25px 0; }
+    .p-badge { background: rgba(255,255,255,0.1); padding: 4px 10px; border-radius: 20px; font-size: 13px; border: 1px solid rgba(255,255,255,0.2); }
+  </style>
+</head>
+<body class="space-bg">
+  
+  <div id="start-screen" class="screen" style="background-color: var(--space-dark);">
+    <div style="position: relative; display: inline-block;">
+      <!-- รูปภาพปกเกม -->
+      <img src="https://img1.pic.in.th/images/79a2de20-f2d6-4309-91bf-0af0aebabc4d.png" style="max-width: 100vw; max-height: 100vh; display: block; object-fit: contain;" alt="Solar System AR Game Cover">
+      
+      <!-- ปุ่มเริ่มเกม (จัดวางแบบ Absolute ให้ลอยอยู่บนรูปตรงตำแหน่งช่องว่าง) -->
+      <!-- หากปุ่มสูงหรือต่ำไป สามารถปรับตัวเลขตรง top: 78% ได้เลยครับ -->
+      <button id="start-btn" class="btn-space" style="position: absolute; top: 78%; left: 50%; transform: translate(-50%, -50%); width: 40%; max-width: 280px; min-width: 180px; font-size: clamp(18px, 4vw, 26px); padding: clamp(10px, 3vw, 18px); box-shadow: 0 10px 20px rgba(0,0,0,0.5), 0 0 20px rgba(0, 243, 255, 0.6); z-index: 10;">
+        เริ่มภารกิจ 🚀
+      </button>
+    </div>
+  </div>
+
+  <div id="game-screen" class="screen hidden">
+    <video id="video" playsinline></video>
+    <canvas id="canvas-game"></canvas>
+    <canvas id="canvas-hand"></canvas>
+
+    <div class="hud">
+      <div class="hud-pill"><span class="label">LEVEL</span><span id="level-val" class="value text-purple-400">1</span></div>
+      <div class="hud-pill"><span class="label">SCORE</span><span id="score-val" class="value text-cyan-400">0</span></div>
+      <div class="hud-pill"><span class="label">TIME</span><span id="time-val" class="value text-pink-500">0</span></div>
+      <div class="progress-wrapper"><div class="progress-bar"><div id="progress" class="progress"></div></div></div>
+    </div>
+
+    <div id="status" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-black/80 border border-cyan-500 text-cyan-300 px-6 py-3 rounded-full text-sm font-semibold z-30 shadow-[0_0_15px_rgba(0,243,255,0.3)] backdrop-blur-md">
+      ⏳ เตรียมระบบนำทาง AR...
+    </div>
+  </div>
+
+  <div id="level-screen" class="screen hidden">
+    <div class="end-card">
+      <div class="text-7xl mx-auto mb-4 animate-bounce">🌟</div>
+      <h2 id="level-title" class="title-font text-4xl font-bold mb-2 text-cyan-400">ด่าน X สำเร็จ!</h2>
+      <p class="text-lg text-cyan-200 mb-6">โบนัสเวลา: +<span id="level-bonus">0</span> คะแนน</p>
+      <button id="next-level-btn" class="btn-space">ลุยด่านต่อไป 🚀</button>
+    </div>
+  </div>
+
+  <div id="end-screen" class="screen hidden">
+    <div class="end-card">
+      <div id="end-icon" class="text-7xl mx-auto mb-4">🏆</div>
+      <h2 id="end-title" class="title-font text-3xl font-bold mb-2 text-cyan-400">ALL CLEAR!</h2>
+      <div class="bg-black/40 border border-purple-500 rounded-2xl p-6 my-6 shadow-[inset_0_0_20px_rgba(188,19,254,0.2)]">
+        <div class="text-gray-300 text-lg mb-1">คะแนนรวมทั้งหมด</div>
+        <div id="final-score" class="text-6xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500 title-font">0</div>
+      </div>
+      <button id="restart-btn" class="btn-space">เล่นใหม่อีกครั้ง 🔄</button>
+    </div>
+  </div>
+
+<script>
+// ================== ระบบเสียง Sci-Fi ==================
+let audioCtx;
+let bgMusic;
+
+function initAudio() { 
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); 
+  
+  // โหลดเสียงพื้นหลังจากลิงก์ที่กำหนด
+  if (!bgMusic) {
+    bgMusic = new Audio('https://clinical-cyan-vhtulsaz.edgeone.dev/');
+    bgMusic.loop = true;
+    bgMusic.volume = 0.4; // ปรับระดับเสียง (0.0 ถึง 1.0)
+  }
+}
+function playSound(type) {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  if (type === 'lock') {
+    playTone(600, 0.1, 0, 'sine'); playTone(800, 0.15, 0.1, 'sine'); playTone(1200, 0.2, 0.2, 'sine');
+  } else if (type === 'grab') {
+    playTone(400, 0.1, 0, 'triangle');
+  } else if (type === 'error') {
+    playTone(200, 0.2, 0, 'sawtooth'); playTone(150, 0.3, 0.1, 'square');
+  } else if (type === 'win') {
+    [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => playTone(freq, 0.4, i*0.15, 'sine'));
+  }
+}
+function playTone(freq, duration, delay = 0, type = 'sine') {
+  const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+  osc.type = type; osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.2, audioCtx.currentTime + delay);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(audioCtx.currentTime + delay); osc.stop(audioCtx.currentTime + delay + duration);
+}
+
+// ================== ข้อมูลดาวเคราะห์ และระดับความยาก 10 ด่าน ==================
+// ปรับขนาดดาวสมจริงมากขึ้น เพื่อไม่ให้ซ้อนทับกันเวลาแสดงแนวนอน
+const PLANETS_DATA = [
+  { id: 1, name: "ดาวพุธ", color1: "#e5e5e5", color2: "#6b6b6b", size: 12, hasRing: false, detail: "crater" },
+  { id: 2, name: "ดาวศุกร์", color1: "#ffd699", color2: "#b87333", size: 22, hasRing: false, detail: "cloud" },
+  { id: 3, name: "โลก", color1: "#4b94f8", color2: "#093b82", size: 24, hasRing: false, detail: "earth" },
+  { id: 4, name: "ดาวอังคาร", color1: "#ff6b33", color2: "#8b2500", size: 18, hasRing: false, detail: "mars" },
+  { id: 5, name: "ดาวพฤหัสบดี", color1: "#e0b084", color2: "#6e4b31", size: 55, hasRing: false, detail: "jupiter" },
+  { id: 6, name: "ดาวเสาร์", color1: "#f4d08c", color2: "#9e7d43", size: 45, hasRing: true, detail: "saturn" },
+  { id: 7, name: "ดาวยูเรนัส", color1: "#93cdf1", color2: "#356a8e", size: 30, hasRing: true, ringColor: "rgba(255,255,255,0.4)", detail: "ice" },
+  { id: 8, name: "ดาวเนปจูน", color1: "#3e66f9", color2: "#0e1e63", size: 30, hasRing: false, detail: "ice" }
+];
+
+const LEVELS = [
+  { missing: 1, fakes: 1, time: 45 },   // ด่าน 1
+  { missing: 2, fakes: 2, time: 55 },   // ด่าน 2
+  { missing: 3, fakes: 2, time: 65 },   // ด่าน 3
+  { missing: 4, fakes: 1, time: 75 },   // ด่าน 4
+  { missing: 5, fakes: 2, time: 85 },   // ด่าน 5
+  { missing: 6, fakes: 1, time: 90 },   // ด่าน 6
+  { missing: 7, fakes: 1, time: 100 },  // ด่าน 7
+  { missing: 8, fakes: 0, time: 120 },  // ด่าน 8
+  { missing: 4, fakes: 4, time: 80 },   // ด่าน 9
+  { missing: 8, fakes: 2, time: 140 }   // ด่าน 10
+];
+
+let state = {
+  score: 0, timeLeft: 0, running: false, loopRunning: false, isLevelComplete: false, currentLevel: 0,
+  objects: [], slots: [], particles: [], floatingTexts: [], draggedPlanet: null,
+  handX: 0, handY: 0, handActive: false, isPinching: false, landmarks: null,
+  canvasW: 0, canvasH: 0, dpr: 1
+};
+
+const canvasGame = document.getElementById('canvas-game'); const ctxGame = canvasGame.getContext('2d');
+const canvasHand = document.getElementById('canvas-hand'); const ctxHand = canvasHand.getContext('2d');
+let timerInterval;
+
+function resize() {
+  state.canvasW = window.innerWidth; state.canvasH = window.innerHeight; state.dpr = window.devicePixelRatio || 1;
+  [canvasGame, canvasHand].forEach(c => {
+    c.width = state.canvasW * state.dpr; c.height = state.canvasH * state.dpr;
+    c.style.width = state.canvasW + 'px'; c.style.height = state.canvasH + 'px';
+  });
+  ctxGame.setTransform(state.dpr, 0, 0, state.dpr, 0, 0); ctxHand.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  calculateSlots();
+}
+window.addEventListener('resize', resize);
+
+function calculateSlots() {
+  // คำนวณเลย์เอาต์แนวนอน
+  const paddingLeft = state.canvasW * 0.18; // เว้นพื้นที่ซ้ายมือให้ดวงอาทิตย์
+  const paddingRight = state.canvasW * 0.05;
+  const availableWidth = state.canvasW - paddingLeft - paddingRight;
+  const step = availableWidth / 7; // ระยะห่าง 8 ดวง 
+  
+  const scaleFactor = Math.min(state.canvasW / 1200, state.canvasH / 800);
+  const sunY = state.canvasH * 0.45; // จัดให้อยู่กลางค่อนบนนิดๆ
+  
+  if (!state.slots || state.slots.length === 0) {
+    state.slots = [];
+    for(let i=0; i<8; i++) state.slots.push({ id: i+1, filled: false });
+  }
+  
+  for(let i=0; i<8; i++) {
+    const data = PLANETS_DATA[i];
+    let slot = state.slots[i];
+    
+    slot.x = paddingLeft + (i * step);
+    slot.y = sunY;
+    slot.r = Math.max((data.size * scaleFactor) + 5, 12); // ขนาดช่องว่าง (Slot)
+    
+    const existingPlanet = state.objects.find(p => p.state === 'locked' && p.id === slot.id);
+    if (existingPlanet) { 
+        existingPlanet.x = slot.x; 
+        existingPlanet.y = slot.y; 
+        existingPlanet.r = slot.r - 5; 
+        existingPlanet.scale = 1;
+    }
+  }
+}
+
+class SpaceObject {
+  constructor(data) {
+    this.id = data.id; this.data = data;
+    // สุ่มตำแหน่งเฉพาะ "ด้านล่าง" ของจอ เพื่อไม่ให้บังวงโคจรแนวนอนด้านบน
+    this.x = Math.random() * (state.canvasW - 100) + 50;
+    this.y = (state.canvasH * 0.75) + Math.random() * (state.canvasH * 0.15);
+    this.vx = (Math.random() - 0.5) * 2.5; this.vy = (Math.random() - 0.5) * 2.5;
+    
+    const scaleFactor = Math.min(state.canvasW / 1200, state.canvasH / 800);
+    this.r = Math.max((data.size * scaleFactor), 7);
+    this.state = 'floating'; // floating | dragged | locked
+    this.rotation = Math.random() * Math.PI * 2; this.scale = 0;
+  }
+  
+  update(hx, hy) {
+    if (this.scale < 1) this.scale += 0.05;
+    if (this.state === 'floating') {
+      this.x += this.vx; this.y += this.vy;
+      if (this.x < this.r || this.x > state.canvasW - this.r) this.vx *= -1;
+      // ให้กระเด้งอยู่เฉพาะช่วงล่างของหน้าจอเท่านั้น (Y > 65% of screen)
+      if (this.y < state.canvasH * 0.65 || this.y > state.canvasH - this.r) this.vy *= -1;
+      this.rotation += 0.002;
+    } else if (this.state === 'dragged') {
+      this.x += (hx - this.x) * 0.3; this.y += (hy - this.y) * 0.3;
+    } else if (this.state === 'locked') {
+      this.rotation += 0.005;
+    }
+  }
+  
+  draw(ctx) {
+    const r = this.r * this.scale * (this.state === 'dragged' ? 1.2 : 1);
+    const x = this.x, y = this.y;
+    ctx.save(); ctx.translate(x, y);
+    
+    if (this.data.hasRing) this.drawRing(ctx, r, true);
+    ctx.rotate(this.rotation);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+    
+    const grad = ctx.createRadialGradient(-r*0.3, -r*0.3, r*0.1, 0, 0, r);
+    grad.addColorStop(0, this.data.color1); grad.addColorStop(0.7, this.data.color1); grad.addColorStop(1, this.data.color2);
+    ctx.fillStyle = grad; ctx.save(); ctx.clip(); ctx.fill();
+    this.drawTexture(ctx, r);
+    
+    const shadowGrad = ctx.createRadialGradient(r*0.5, r*0.5, r*0.2, 0, 0, r);
+    shadowGrad.addColorStop(0, 'rgba(0,0,0,0.8)'); shadowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shadowGrad; ctx.fill();
+    
+    ctx.strokeStyle = `rgba(255,255,255,0.2)`; ctx.lineWidth = r * 0.05; ctx.stroke();
+    ctx.restore();
+    ctx.rotate(-this.rotation);
+    if (this.data.hasRing) this.drawRing(ctx, r, false);
+    
+    ctx.restore();
+  }
+
+  drawTexture(ctx, r) {
+    ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.5;
+    if (this.data.detail === 'jupiter') {
+      ctx.fillStyle = 'rgba(150, 50, 0, 0.4)'; ctx.fillRect(-r, -r*0.4, r*2, r*0.2); ctx.fillRect(-r, r*0.1, r*2, r*0.3);
+      ctx.fillStyle = 'rgba(255, 200, 150, 0.4)'; ctx.fillRect(-r, -r*0.7, r*2, r*0.25);
+      ctx.beginPath(); ctx.ellipse(r*0.2, r*0.25, r*0.2, r*0.1, 0.2, 0, Math.PI*2); ctx.fill();
+    } else if (this.data.detail === 'earth') {
+      ctx.fillStyle = '#22c55e'; ctx.globalAlpha = 0.8; ctx.globalCompositeOperation = 'source-over';
+      ctx.beginPath(); ctx.arc(-r*0.2, -r*0.1, r*0.4, 0, Math.PI*2); ctx.arc(r*0.3, r*0.2, r*0.3, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(0, -r*0.4, r*0.5, 0, Math.PI); ctx.fill();
+    } else if (this.data.detail === 'crater' || this.data.detail === 'mars') {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      for(let i=0; i<4; i++) { ctx.beginPath(); ctx.arc((Math.random()-0.5)*r, (Math.random()-0.5)*r, r*(0.1+Math.random()*0.15), 0, Math.PI*2); ctx.fill(); }
+    }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1.0;
+  }
+
+  drawRing(ctx, r, isBack) {
+    const ringColor = this.data.ringColor || "rgba(234, 221, 180, 0.7)";
+    const ringW = r * 2.5; const ringH = r * 0.6; const angle = Math.PI / 6;
+    ctx.save(); ctx.rotate(angle); ctx.beginPath();
+    if (isBack) { ctx.rect(-ringW, -ringH, ringW*2, ringH); } else { ctx.rect(-ringW, 0, ringW*2, ringH); }
+    ctx.clip();
+    ctx.beginPath(); ctx.ellipse(0, 0, ringW, ringH, 0, 0, Math.PI * 2);
+    ctx.lineWidth = r * 0.25; ctx.strokeStyle = ringColor; ctx.shadowBlur = 5; ctx.shadowColor = ringColor; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 0, ringW*0.8, ringH*0.8, 0, 0, Math.PI * 2);
+    ctx.lineWidth = r * 0.05; ctx.strokeStyle = "rgba(0,0,0,0.4)"; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function initGameObjects(levelIndex) {
+  state.slots = [];
+  for(let i=0; i<8; i++) state.slots.push({ id: i+1, filled: false });
+  state.objects = [];
+  
+  const config = LEVELS[levelIndex];
+  
+  let allIds = [1,2,3,4,5,6,7,8];
+  let missingIds = [];
+  for(let i=0; i<config.missing; i++) {
+    let randIdx = Math.floor(Math.random() * allIds.length);
+    missingIds.push(allIds[randIdx]);
+    allIds.splice(randIdx, 1);
+  }
+  
+  for(let i=1; i<=8; i++) {
+    if (!missingIds.includes(i)) {
+      const data = PLANETS_DATA.find(p => p.id === i);
+      let p = new SpaceObject(data); p.state = 'locked';
+      state.objects.push(p); state.slots[i-1].filled = true;
+    }
+  }
+  
+  for(let id of missingIds) {
+    const data = PLANETS_DATA.find(p => p.id === id);
+    let p = new SpaceObject(data); p.state = 'floating';
+    state.objects.push(p);
+  }
+  
+  let fakeCandidates = [1,2,3,4,5,6,7,8].filter(id => !missingIds.includes(id));
+  if (fakeCandidates.length === 0) fakeCandidates = [1,2,3,4,5,6,7,8];
+  
+  for(let i=0; i<config.fakes; i++) {
+    let fakeId = fakeCandidates[Math.floor(Math.random() * fakeCandidates.length)];
+    const data = PLANETS_DATA.find(p => p.id === fakeId);
+    let p = new SpaceObject(data); p.state = 'floating';
+    state.objects.push(p);
+  }
+  
+  calculateSlots(); 
+}
+
+function createParticles(x, y, color) {
+  for (let i = 0; i < 20; i++) {
+    const angle = Math.random() * Math.PI * 2; const speed = 2 + Math.random() * 5;
+    state.particles.push({
+      x: x, y: y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+      size: 2 + Math.random() * 4, color: color, life: 1.0, decay: 0.03 + Math.random() * 0.02
+    });
+  }
+  state.particles.push({ x: x, y: y, isRing: true, radius: 10, maxRadius: 100, life: 1.0, decay: 0.05, color: color });
+}
+
+function updateParticles() {
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const p = state.particles[i];
+    if (p.isRing) { p.radius += (p.maxRadius - p.radius) * 0.15; p.life -= p.decay; } 
+    else { p.x += p.vx; p.y += p.vy; p.vx *= 0.95; p.vy *= 0.95; p.life -= p.decay; }
+    if (p.life <= 0) state.particles.splice(i, 1);
+  }
+}
+function drawParticles(ctx) {
+  ctx.globalCompositeOperation = 'screen';
+  for (let p of state.particles) {
+    ctx.save(); ctx.globalAlpha = Math.max(0, p.life);
+    if (p.isRing) {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 3 * p.life; ctx.shadowBlur = 10; ctx.shadowColor = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.fillStyle = p.color; ctx.shadowBlur = 10; ctx.shadowColor = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function spawnText(x, y, text, color) { state.floatingTexts.push({ x, y, text, color, life: 1.5, scale: 0.5 }); }
+function drawTexts(ctx) {
+  for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+    let f = state.floatingTexts[i];
+    f.y -= 1.5; f.life -= 0.02; f.scale = Math.min(1.2, f.scale + 0.1);
+    if (f.life <= 0) { state.floatingTexts.splice(i, 1); continue; }
+    ctx.save(); ctx.globalAlpha = f.life; ctx.translate(f.x, f.y); ctx.scale(f.scale, f.scale);
+    ctx.font = `bold 32px Orbitron, Kanit`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowBlur = 10; ctx.shadowColor = f.color; ctx.fillStyle = f.color; 
+    ctx.fillText(f.text, 0, 0); ctx.restore();
+  }
+}
+
+function initHands() {
+  const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}` });
+  hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.8, minTrackingConfidence: 0.7 });
+  hands.onResults(onResults);
+  const camera = new Camera(document.getElementById('video'), {
+    onFrame: async () => { if(state.running) await hands.send({image: document.getElementById('video')}); },
+    width: 640, height: 480
+  });
+  camera.start();
+}
+
+function onResults(results) {
+  if (!state.running || state.isLevelComplete) return;
+  const status = document.getElementById('status');
+  if (results.multiHandLandmarks?.length > 0) {
+    const lm = results.multiHandLandmarks[0]; state.landmarks = lm; 
+    const rawX = (1 - lm[8].x) * state.canvasW; const rawY = lm[8].y * state.canvasH;
+    state.handX += (rawX - state.handX) * 0.4; state.handY += (rawY - state.handY) * 0.4;
+    state.handActive = true;
+    
+    const dist = Math.hypot(lm[8].x - lm[4].x, lm[8].y - lm[4].y);
+    const wasPinching = state.isPinching;
+    state.isPinching = dist < 0.06;
+    
+    if (state.isPinching && !wasPinching) handleGrab();
+    else if (!state.isPinching && wasPinching) handleDrop();
+    
+    if (state.draggedPlanet) {
+      status.innerHTML = `ลาก ${state.draggedPlanet.data.name} ไปเติมในวงโคจร...`;
+      status.className = "fixed bottom-6 left-1/2 -translate-x-1/2 bg-purple-600/90 border border-purple-300 text-white px-6 py-3 rounded-full text-sm font-semibold z-30 shadow-[0_0_20px_rgba(188,19,254,0.6)]";
+    } else {
+      status.innerHTML = state.isPinching ? "หยิบอากาศเปล่าๆ" : `ด่าน ${state.currentLevel+1}: จีบนิ้วเพื่อจับดาวที่หายไปด้านล่าง`;
+      status.className = "fixed bottom-6 left-1/2 -translate-x-1/2 bg-cyan-900/80 border border-cyan-500 text-cyan-300 px-6 py-3 rounded-full text-sm font-semibold z-30 shadow-[0_0_15px_rgba(0,243,255,0.3)]";
+    }
+  } else {
+    state.landmarks = null; state.handActive = false;
+    if(state.draggedPlanet) handleDrop(); 
+    state.isPinching = false;
+    status.innerHTML = "✋ กรุณาแสดงมือหน้ากล้อง";
+    status.className = "fixed bottom-6 left-1/2 -translate-x-1/2 bg-rose-900/80 border border-rose-500 text-rose-300 px-6 py-3 rounded-full text-sm font-semibold z-30 shadow-[0_0_15px_rgba(244,63,94,0.3)]";
+  }
+}
+
+function handleGrab() {
+  if(state.isLevelComplete) return;
+  for (let i = state.objects.length - 1; i >= 0; i--) {
+    let p = state.objects[i];
+    if (p.state === 'floating' && Math.hypot(p.x - state.handX, p.y - state.handY) < p.r * 2.5) {
+      state.draggedPlanet = p; p.state = 'dragged'; playSound('grab');
+      state.objects.splice(i, 1); state.objects.push(p); break;
+    }
+  }
+}
+
+function handleDrop() {
+  if (!state.draggedPlanet || state.isLevelComplete) return;
+  const p = state.draggedPlanet; let snapped = false;
+  
+  for (let slot of state.slots) {
+    if (!slot.filled && Math.hypot(slot.x - p.x, slot.y - p.y) < slot.r * 1.5) {
+      if (slot.id === p.id) {
+        p.state = 'locked'; slot.filled = true; snapped = true; playSound('lock');
+        createParticles(slot.x, slot.y, '#00f3ff'); spawnText(slot.x, slot.y - 50, '+100!', '#00f3ff');
+        state.score += 100; document.getElementById('score-val').textContent = state.score;
+        calculateSlots(); checkWin();
+      } else {
+        playSound('error'); spawnText(p.x, p.y - 50, 'WRONG ORBIT', '#ff0055');
+        createParticles(slot.x, slot.y, '#ff0055');
+        state.score = Math.max(0, state.score - 10); document.getElementById('score-val').textContent = state.score;
+      }
+      break; 
+    }
+  }
+  if (!snapped) { p.state = 'floating'; p.vx = (Math.random()-0.5)*4; p.vy = (Math.random()-0.5)*4; }
+  state.draggedPlanet = null;
+}
+
+function checkWin() {
+  if (state.slots.every(slot => slot.filled)) {
+    playSound('win');
+    state.isLevelComplete = true;
+    
+    if (state.currentLevel < LEVELS.length - 1) {
+       setTimeout(() => { state.running = false; showLevelComplete(); }, 1500);
+    } else {
+       setTimeout(() => { state.running = false; endGame(true); }, 1500);
+    }
+  }
+}
+
+const HAND_CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+function drawHandSkeleton(ctx, landmarks) {
+  ctx.save(); ctx.strokeStyle = state.isPinching ? 'rgba(188, 19, 254, 0.7)' : 'rgba(0, 243, 255, 0.6)';
+  ctx.lineWidth = 3; ctx.shadowBlur = 10; ctx.shadowColor = ctx.strokeStyle;
+  for (let conn of HAND_CONNECTIONS) {
+    const p1 = landmarks[conn[0]]; const p2 = landmarks[conn[1]];
+    ctx.beginPath(); ctx.moveTo((1 - p1.x) * state.canvasW, p1.y * state.canvasH); ctx.lineTo((1 - p2.x) * state.canvasW, p2.y * state.canvasH); ctx.stroke();
+  }
+  ctx.fillStyle = state.isPinching ? '#bc13fe' : '#00f3ff';
+  for (let i = 0; i < landmarks.length; i++) {
+    const x = (1 - landmarks[i].x) * state.canvasW; const y = landmarks[i].y * state.canvasH;
+    ctx.beginPath(); ctx.arc(x, y, (i===8||i===4)? (state.isPinching?8:6) : 3, 0, Math.PI*2); ctx.fill();
+  }
+  if (state.handActive) {
+    ctx.strokeStyle = state.draggedPlanet ? '#bc13fe' : '#00f3ff'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.arc(state.handX, state.handY, state.draggedPlanet ? 30 : 20, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(state.handX-10, state.handY); ctx.lineTo(state.handX+10, state.handY);
+    ctx.moveTo(state.handX, state.handY-10); ctx.lineTo(state.handX, state.handY+10); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ================== Main Game Loop ==================
+function gameLoop() {
+  if (!state.running) { state.loopRunning = false; return; }
+  ctxGame.clearRect(0, 0, state.canvasW, state.canvasH); ctxHand.clearRect(0, 0, state.canvasW, state.canvasH);
+
+  // วาดดวงอาทิตย์
+  const sunX = -state.canvasW * 0.05; // ให้อยู่ชิดซ้าย
+  const sunY = state.canvasH * 0.45;
+  const sunRadius = state.canvasW * 0.15;
+  
+  ctxGame.save();
+  const sunGrad = ctxGame.createRadialGradient(sunX, sunY, sunRadius*0.2, sunX, sunY, sunRadius);
+  sunGrad.addColorStop(0, 'rgba(255, 255, 200, 1)');
+  sunGrad.addColorStop(0.3, 'rgba(255, 220, 100, 0.9)');
+  sunGrad.addColorStop(0.6, 'rgba(255, 150, 0, 0.4)');
+  sunGrad.addColorStop(1, 'rgba(255, 100, 0, 0)');
+  ctxGame.fillStyle = sunGrad;
+  ctxGame.beginPath(); ctxGame.arc(sunX, sunY, sunRadius, 0, Math.PI*2); ctxGame.fill();
+  ctxGame.restore();
+
+  // วาดเส้นวงโคจรวงรี 
+  ctxGame.lineWidth = 1;
+  for (let slot of state.slots) {
+    ctxGame.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+    ctxGame.beginPath();
+    // วาดเส้นวงรีจากศูนย์กลางดวงอาทิตย์ ไปจนถึงดาวแต่ละดวง
+    ctxGame.ellipse(sunX, sunY, slot.x - sunX, (slot.x - sunX) * 0.35, 0, -Math.PI/2, Math.PI/2);
+    ctxGame.stroke();
+  }
+
+  // วาดช่องวงโคจร (Slots) และชื่อภาษาไทย
+  for (let i = 0; i < state.slots.length; i++) {
+    let slot = state.slots[i];
+    const data = PLANETS_DATA[i];
+    
+    ctxGame.beginPath(); ctxGame.arc(slot.x, slot.y, slot.r, 0, Math.PI*2);
+    if (slot.filled) { 
+      ctxGame.strokeStyle = 'rgba(0, 243, 255, 0.5)'; ctxGame.shadowColor = '#00f3ff'; ctxGame.shadowBlur = 10; 
+    } 
+    else { 
+      ctxGame.strokeStyle = 'rgba(255, 255, 255, 0.4)'; ctxGame.shadowBlur = 0; 
+      ctxGame.fillStyle = 'rgba(0, 0, 0, 0.4)'; ctxGame.fill();
+    }
+    ctxGame.lineWidth = 2; ctxGame.stroke();
+    
+    // พิมพ์ชื่อดาวด้านล่างช่อง
+    ctxGame.fillStyle = slot.filled ? 'rgba(0, 243, 255, 0.9)' : 'rgba(255, 255, 255, 0.6)';
+    ctxGame.font = `normal ${Math.max(state.canvasW * 0.012, 11)}px Kanit`; 
+    ctxGame.textAlign = 'center';
+    ctxGame.shadowBlur = 0;
+    ctxGame.fillText(data.name, slot.x, slot.y + slot.r + 22);
+  }
+
+  for (let obj of state.objects) { obj.update(state.handX, state.handY); obj.draw(ctxGame); }
+
+  updateParticles(); drawParticles(ctxGame); drawTexts(ctxGame);
+  if (state.landmarks) drawHandSkeleton(ctxHand, state.landmarks);
+
+  requestAnimationFrame(gameLoop);
+}
+
+function startTimer() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (state.running && !state.isLevelComplete) {
+      state.timeLeft--;
+      document.getElementById('time-val').textContent = state.timeLeft;
+      const total = LEVELS[state.currentLevel].time;
+      document.getElementById('progress').style.width = (state.timeLeft / total * 100) + '%';
+      if (state.timeLeft <= 0) endGame(false);
+    }
+  }, 1000);
+}
+
+function startGame() {
+  initAudio();
+  
+  // เริ่มเล่นเสียงพื้นหลังเมื่อผู้เล่นกดเริ่มเกม (แก้ปัญหา Autoplay Block)
+  if (bgMusic && bgMusic.paused) {
+    bgMusic.play().catch(e => console.log("ไม่สามารถเล่นเสียงพื้นหลังได้:", e));
+  }
+  
+  state.score = 0; state.currentLevel = 0;
+  if (!state.cameraInit) { initHands(); state.cameraInit = true; }
+  startLevel(state.currentLevel);
+}
+
+function startLevel(levelIndex) {
+  document.getElementById('start-screen').classList.add('hidden');
+  document.getElementById('end-screen').classList.add('hidden');
+  document.getElementById('level-screen').classList.add('hidden');
+  document.getElementById('game-screen').classList.remove('hidden');
+  
+  resize(); initGameObjects(levelIndex);
+  
+  state.timeLeft = LEVELS[levelIndex].time;
+  state.running = true; state.isLevelComplete = false; state.draggedPlanet = null;
+  
+  document.getElementById('score-val').textContent = state.score;
+  document.getElementById('level-val').textContent = `${levelIndex + 1}/10`;
+  document.getElementById('time-val').textContent = state.timeLeft;
+  document.getElementById('progress').style.width = '100%';
+  
+  state.handX = state.canvasW/2; state.handY = state.canvasH/2; 
+  
+  startTimer();
+  if (!state.loopRunning) { state.loopRunning = true; requestAnimationFrame(gameLoop); }
+}
+
+function showLevelComplete() {
+  document.getElementById('game-screen').classList.add('hidden');
+  document.getElementById('level-screen').classList.remove('hidden');
+  document.getElementById('level-title').textContent = `ด่าน ${state.currentLevel + 1} สำเร็จ!`;
+  let timeBonus = state.timeLeft * 5;
+  state.score += timeBonus;
+  document.getElementById('level-bonus').textContent = timeBonus;
+}
+
+function endGame(isWin) {
+  state.running = false; if (timerInterval) clearInterval(timerInterval);
+  document.getElementById('game-screen').classList.add('hidden');
+  document.getElementById('end-screen').classList.remove('hidden');
+  
+  if (isWin) {
+     let timeBonus = state.timeLeft * 5; state.score += timeBonus;
+     document.getElementById('end-title').textContent = "ALL CLEAR! ภารกิจสมบูรณ์";
+     document.getElementById('end-title').className = "title-font text-3xl font-bold mb-2 text-cyan-400";
+     document.getElementById('end-icon').textContent = "🏆";
+  } else {
+     document.getElementById('end-title').textContent = "TIME'S UP! หมดเวลา";
+     document.getElementById('end-title').className = "title-font text-4xl font-bold mb-2 text-rose-500";
+     document.getElementById('end-icon').textContent = "⏳";
+  }
+  document.getElementById('final-score').textContent = state.score;
+}
+
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('restart-btn').addEventListener('click', startGame);
+document.getElementById('next-level-btn').addEventListener('click', () => {
+  state.currentLevel++; startLevel(state.currentLevel);
+});
+
+</script>
+</body>
+</html>
